@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rhythm Tap</title>
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#7431ad">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Rhythm Tap">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="glow" aria-hidden="true"></div>
+<canvas id="stage" aria-hidden="true" hidden></canvas>
+
+<main id="home" class="screen tabbed">
+  <header><div id="player"><img src="icon-180.png" alt=""><div><h1>Rhythm Tap</h1><span id="total"></span></div></div><button id="sound" class="sq" aria-label="Song previews"></button><button id="menu" class="sq" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 6.500h16M4 12h16M4 17.500h16"/></svg></button></header>
+  <div id="now"><h2 id="nTitle"></h2><p id="nArtist"></p></div>
+  <div id="feed" aria-label="Songs"></div>
+  <div id="nStars" class="stars"></div>
+  <div id="nRow"><button id="taps" aria-pressed="false">Taps<br>only</button><b id="nBest"></b><span id="side"><button id="more" aria-label="Edit song">&#8943;</button><button id="tapBtn"><i></i>Tap<br>along</button></span></div>
+  <div id="ctrl"><button id="prev" aria-label="Previous song"><svg viewBox="0 0 24 24"><path d="M4 4h3v16H4zM21 4v16L8 12z"/></svg></button><button id="play">Play<i id="nKind"></i></button><button id="next" aria-label="Next song"><svg viewBox="0 0 24 24"><path d="M17 4h3v16h-3zM3 4v16l13-8z"/></svg></button></div>
+  <div id="dock"><div id="diffs" role="radiogroup" aria-label="Difficulty"></div><button id="songsBtn"><b id="count"></b><span>Songs</span></button></div>
+</main>
+
+<section id="library" class="screen tabbed" hidden>
+  <header><h2>My songs</h2><button id="add" class="small">Add songs</button></header>
+  <input id="search" type="search" placeholder="Search songs or artists" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Search songs or artists">
+  <div id="sorts" role="group" aria-label="Sort by"><button data-v="recent">Recent</button><button data-v="title">Title</button><button data-v="artist">Artist</button><button data-v="stars">Stars</button></div>
+  <div id="list"></div>
+  <p id="offline" role="status"></p>
+  <input id="file" type="file" multiple accept="audio/*,.mp3,.m4a,.aac,.wav,.flac,.aif,.aiff,.ogg,.bin,application/octet-stream" hidden>
+</section>
+
+<nav id="tabs">
+  <button data-tab="library"><svg viewBox="0 0 24 24"><path d="M4 6h10M4 12h10M4 18h7"/><path d="M18 17V7l3 1.5"/><circle cx="16" cy="17" r="2.2"/></svg>Songs</button>
+  <button data-tab="home"><svg viewBox="0 0 24 24"><path class="f" d="M8 5l11 7-11 7z"/></svg>Play</button>
+  <button data-tab="settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg>Settings</button>
+</nav>
+
+<section id="edit" class="screen" hidden>
+  <header><button class="back" data-to="home">Back</button></header>
+  <div class="mid left">
+    <h2>Edit song</h2>
+    <label class="field">Title<input id="eTitle" type="text" autocomplete="off"></label>
+    <label class="field">Artist<input id="eArtist" type="text" autocomplete="off"></label>
+    <button id="saveSong" class="go">Save</button>
+    <button id="useHand" class="alt">Go back to the hand-made notes</button>
+    <button id="delSong" class="danger">Remove song</button>
+  </div>
+</section>
+
+<section id="busy" class="screen" hidden>
+  <div id="logo"><span>Rhythm<br>Tap</span></div>
+  <div id="load"><h2 id="bTitle"></h2><p id="bText"></p><div class="bar"><i id="bBar"></i></div><b>Did you know?</b><p id="tip"></p></div>
+</section>
+
+<section id="hud" hidden>
+  <div id="ticks" aria-hidden="true" hidden><i><input type="checkbox" switch tabindex="-1"></i><i><input type="checkbox" switch tabindex="-1"></i><i><input type="checkbox" switch tabindex="-1"></i></div>
+  <div id="disc"><svg viewBox="0 0 100 100" aria-hidden="true"><path class="a" d="M22 62A30 30 0 0 0 78 62"/><path id="arc" class="a" pathLength="100" d="M22 62A30 30 0 0 0 78 62"/></svg><div id="dArt" class="art"></div><div id="dText"><small id="stageNo"></small><b id="score">0</b><span id="multi"><i>x</i><span id="mult">1</span></span></div></div>
+  <button id="back" aria-label="Back to songs"><svg viewBox="0 0 24 24"><path d="M15 6L8 12l7 6z"/></svg></button>
+  <button id="pause" aria-label="Pause"><i></i><i></i></button>
+</section>
+
+<section id="paused" class="screen veil" hidden>
+  <div class="mid"><h2>Paused</h2>
+    <button id="resume" class="go">Resume</button><button id="restart" class="alt">Restart</button><button id="quit" class="alt">Leave song</button></div>
+</section>
+
+<section id="result" class="screen" hidden>
+  <div class="mid">
+    <div id="rArt" class="art"></div>
+    <h2 id="rSong"></h2><p id="rHead"></p>
+    <div id="rStars"></div><div id="rScore"></div><p id="rBest"></p>
+    <dl id="rCounts"></dl>
+    <p id="rTiming"></p><button id="rFix" class="alt" hidden></button>
+  </div>
+  <footer><button id="again" class="go">Play again</button><button id="done" class="alt">Songs</button></footer>
+</section>
+
+<section id="settings" class="screen tabbed" hidden>
+  <header><h2>Settings</h2></header>
+  <div class="mid left">
+    <fieldset><legend>Listening on</legend>
+      <div class="seg" id="output"><button data-v="wired">Speaker or wired</button><button data-v="bt">Bluetooth</button></div>
+      <p class="note">Bluetooth plays sound late. Each has its own timing, so match both.</p>
+    </fieldset>
+    <div class="row"><span>Timing<small id="offText"></small></span><div class="step"><button id="offDown" aria-label="Notes earlier">&minus;</button><button id="offUp" aria-label="Notes later">+</button></div></div>
+    <button id="openCal" class="alt">Match timing by tapping</button>
+    <div class="row"><span>Note speed<small id="spdText"></small></span><div class="step"><button id="spdDown" aria-label="Slower">&minus;</button><button id="spdUp" aria-label="Faster">+</button></div></div>
+    <label class="switch"><span>Vibration<small>Experimental. On iPhone it's a small tick at most.</small></span><input id="vibe" type="checkbox"></label>
+  </div>
+</section>
+
+<section id="cal" class="screen" hidden>
+  <header><button class="back" data-to="settings">Back</button></header>
+  <div class="mid"><h2>Tap with the beat</h2><p id="calText"></p>
+    <button id="calPad">Start</button><button id="calSave" class="go" hidden>Save timing</button></div>
+</section>
+<section id="tready" class="screen" hidden>
+  <header><button id="tBack" class="back">Back</button></header>
+  <div class="mid"><h2 id="tTitle"></h2>
+    <p>The song plays with nothing on screen. Tap every time you hear something you'd want a note on, and hold for long sounds. Any fingers, anywhere.</p>
+    <p>One pass is enough. Tap it like it's Nightmare. When the song ends, the game builds all three levels from your taps.</p></div>
+  <footer><button id="tStart" class="go">Start</button><button id="tGuess" class="alt">Skip, let the game guess</button></footer>
+</section>
+
+<section id="trec" hidden>
+  <canvas id="tPad" aria-label="Tap here"></canvas>
+  <div id="tTop"><span id="tName"></span><button id="tStop">Stop</button></div>
+  <p id="tHint"></p><div id="tBar"><i id="tFill"></i></div>
+</section>
+
+<section id="tview" class="screen" hidden>
+  <header><button id="vBack" class="back">Back</button><button id="vTicks" class="chip" aria-pressed="true">Tap sounds</button></header>
+  <h2 id="vTitle"></h2><div class="vInfo"><span id="vTime"></span><span id="vCount"></span></div>
+  <canvas id="vMap" aria-label="Whole song. Touch to jump."></canvas>
+  <canvas id="vLine" aria-label="Your taps. Drag to move, touch a tap to pick it."></canvas>
+  <div id="vCtrl"><button id="vRew">&minus;5 s</button><button id="vPlay"></button><button id="vFwd">+5 s</button></div>
+  <div class="vEdit"><button id="vAdd" class="alt">Add tap</button><button id="vRemove" class="alt">Remove tap</button><button id="vUndo" class="alt">Undo</button></div>
+  <div class="vEdit two"><button id="vRetap" class="alt">Tap over from here</button><button id="vOver" class="alt">Start over</button></div>
+  <p id="vNote" role="status"></p>
+  <button id="vSend" class="go"></button>
+</section>
+<div id="toast" role="status" hidden></div>
+
+<audio id="preview" playsinline></audio>
+<script src="songs.js"></script>
+<script src="library.js"></script>
+<script src="demo.js"></script>
+<script src="store.js"></script>
+<script src="stage.js"></script>
+<script src="game.js"></script>
+<script src="tap.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
