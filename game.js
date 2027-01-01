@@ -38,7 +38,11 @@ const Game = {
     const f = this.notes[0] ? this.notes[0].t : 0; this.play(f > 5 ? f - 3 : Math.min(0, f - 2.2)); this.onHud(this);
   },
   // How close the nearest neighbor in the same lane is, so the tiles can be sized to fit.
-  spacing() { const last = [null, null, null]; for (const n of this.notes) { n.gap = 9; const p = last[n.l]; if (p) { const d = n.t - p.t - (p.d || 0); n.gap = Math.max(.05, d); p.gap = Math.min(p.gap, n.gap); } last[n.l] = n; } },
+  spacing() { const last = [null, null, null]; for (const n of this.notes) { n.gap = 9; const p = last[n.l]; if (p) { const d = n.t - p.t - (p.d || 0); n.gap = Math.max(.05, d); p.gap = Math.min(p.gap, n.gap); } last[n.l] = n; }
+    // near: how close together the hits are here, in any lane. The two halves of a true double share one moment, so they don't count. In a fast run, first and last note included, all tiles shrink alike.
+    const T = []; for (const t of this.notes.map(n => n.t).sort((a, b) => a - b)) if (!T.length || t - T[T.length - 1] > .012) T.push(t);
+    const gap = T.map((t, i) => Math.min(i ? t - T[i - 1] : 9, i + 1 < T.length ? T[i + 1] - t : 9)), run = gap.map((g, i) => { for (const s of [-1, 1]) for (let j = i; Math.abs(j + s - i) <= 4 && T[j + s] !== undefined && Math.abs(T[j + s] - T[j]) < .15; j += s) g = Math.min(g, gap[j + s]); return g; });
+    let k = 0; for (const n of this.notes.slice().sort((a, b) => a.t - b.t)) { while (k + 1 < T.length && T[k + 1] <= n.t + .0001) k++; n.near = run[k]; } },
   play(from) {
     this.src = Sound.ctx.createBufferSource(); this.src.buffer = this.buffer; const gain = Sound.ctx.createGain(); this.meter = Sound.ctx.createAnalyser(); this.meter.fftSize = 512; this.wave = new Uint8Array(512); this.src.connect(gain).connect(Sound.ctx.destination); gain.connect(this.meter);
     const now = Sound.sync() + 0.12; if (from > 0) { gain.gain.setValueAtTime(0, now); gain.gain.linearRampToValueAtTime(1, now + 0.4); } this.lag = Sound.lag(); this.zero = now - from;

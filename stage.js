@@ -33,7 +33,7 @@ const Stage = (() => {
     F = Math.min(W * .885, H * .5); x0 = (W - F) / 2; lw = F / 3; hy = H * .775; nh = Math.min(H * .186, lw * 1.36);
     discEl.style.transform = ''; const b = discEl.getBoundingClientRect(); disc = b.width ? { x: b.left + b.width / 2, y: b.top + b.height / 2, r: b.width / 2 } : { x: W / 2, y: H * .125, r: H * .1 }; top = disc.y + disc.r * .95; K = (hy - top) / (1 - 1 / (1 + Z)); build();
   }
-  function build() { SIZES = [nh, nh * .8, nh * .62, nh * .48]; tiles = {}; for (const k of ['tap', 'hold', 'star', 'l', 'r', 'u', 'd']) tiles[k] = SIZES.map(h => tile(k, h)); backs = { cool: back(false), hot: back(true) }; }
+  function build() { SIZES = [1, .8, .62, .48, .38, .3].map(v => nh * v); tiles = {}; for (const k of ['tap', 'hold', 'star', 'l', 'r', 'u', 'd']) tiles[k] = SIZES.map(h => tile(k, h)); backs = { cool: back(false), hot: back(true) }; }
   // Two backdrops: silver, and the song's own color once the streak is burning.
   function back(on) {
     const c = document.createElement('canvas'), k = c.getContext('2d'); c.width = cv.width; c.height = cv.height; k.scale(D, D);
@@ -107,7 +107,8 @@ const Stage = (() => {
       const a = n.lost ? .3 : clamp((y + nh * .36 - disc.y - disc.r) / (H * .06), 0, 1); if (!a) continue; g.globalAlpha = a;
       if (n.k === 1) { const y1 = Math.max(disc.y + disc.r * .95, Y(n.t + n.d)); if (y1 < y) { g.fillStyle = n.on ? '#0f3d47' : '#11151b'; slab(g, n.l + .05, n.l + .95, y1, y, 7); g.fill(); g.fillStyle = n.on ? '#7df3ff' : '#35dcff'; const m = n.on ? .06 : .025; slab(g, n.l + .5 - m, n.l + .5 + m, Math.min(y, y1 + 9), y); g.fill(); g.fillStyle = '#e8fdff'; slab(g, n.l + .28, n.l + .72, y1 + 4, y1 + 8); g.fill(); } }
       // Full-size tiles, shrinking only where the next one in the same lane is too close to fit.
-      let z = 0; while (z < 3 && SIZES[z] + 3 > n.gap / look * Z * K) z++; const th = SIZES[z];
+      // Hits that come close together, in any lane, get small tiles that don't stand side by side, so it shows which one comes first.
+      const px = Z * K / look, nr = n.near ?? 9, room = Math.min(n.gap * px - 3, nr * px * (1 + .8 * clamp((nr - .1) / .08, 0, 1))); let z = 0; while (z < SIZES.length - 1 && SIZES[z] > room) z++; const th = SIZES[z];
       stamp(tiles[n.star ? 'star' : n.k === 2 ? n.x : n.k === 1 ? 'hold' : 'tap'][z], n.l, y, th); g.globalAlpha = 1;
     }
     g.restore();

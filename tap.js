@@ -89,7 +89,7 @@ const TapUI = (() => {
   // Makes the three levels here on the phone. Inside Claude the taps are also kept in the game's own storage, so they can be worked on by hand.
   async function build() {
     halt(); Tape.stop(); mode = ''; const rev = k.rev, d = Take.doc(s, k, shift); if (window.claude && claude.use && !k.sent) Take.send(d).then(() => { if (k.rev === rev) { k.sent = true; Take.save(s, k); } }, e => console.warn('send', e && (e.code || e.message)));
-    try { await buildLevels(s, buf, k, shift); home(s); toast('Your levels are ready. To change them, tap Tap along.'); } catch (e) { console.error(e); review(0); el('vNote').textContent = 'The levels couldn\u2019t be built. Your taps are safe on this phone. Try again.'; }
+    try { const r = await buildLevels(s, buf, k, shift), n = r.stats.filled; home(s); toast('Your levels are ready.' + (n ? ` ${n} obvious ${n === 1 ? 'hit' : 'hits'} you missed ${n === 1 ? 'was' : 'were'} filled in.` : '') + ' To change them, tap Tap along.'); } catch (e) { console.error(e); review(0); el('vNote').textContent = 'The levels couldn\u2019t be built. Your taps are safe on this phone. Try again.'; }
   }
   // For when there's no time to tap: the game guesses the notes by itself.
   async function guess() { try { s.map = await mapNotes(buf, p => busy(s.title, 'Guessing the notes', p)); await Store.save(plain(s)); home(s); } catch (e) { console.error(e); ready(); toast('That didn\u2019t work. Try again.'); } }

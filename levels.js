@@ -1,7 +1,7 @@
 // Turns a tap-along take into three levels. Runs in a Web Worker on the phone, and in Node for tests.
 // The taps decide which sounds get notes. Measurements move each tap onto the hit it was aimed at, and pick lanes, holds, chords, swipes and what the easier levels leave out.
 'use strict';
-const TUNE = { fit: 1.2, change: .8, tight: 260, grid: .5, rate: 5.6, share: .55, sd: 32, str: 2.2, none: 1.6, gap: 45, snap: .3, lsd: 4000 };
+const TUNE = { fit: 1.2, change: .8, tight: 260, grid: .5, rate: 5.6, share: .55, sd: 32, str: 2.2, none: 1.6, gap: 45, snap: .3, fill: true, room: 90, like: .5, strong: .6, sure: .7, lsd: 4000 };
 const LV = { nightmare: .07, extreme: .08, hard: .095 }, REUSE = .185;
 const pct = (a, q) => { const s = Float32Array.from(a).sort(); return s.length ? s[Math.min(s.length - 1, Math.floor(q * s.length))] : 0; };
 const mid2 = a => { const s = Array.from(a).sort((p, q) => p - q); return s.length ? s[s.length >> 1] : 0; };
@@ -87,20 +87,27 @@ function makeLevels({ pcm, sr, down, up, x }, progress = () => {}) {
   // Once more, now knowing where the beat is.
   let grid = null; if (T.length > 7) { const at = T.map((t, i) => [A[i] === null ? t.a - lag[i] : A[i], A[i] === null ? .2 : .4 + Math.min(1, J[A[i]])]).filter(o => o[0] >= 0); grid = beatsOf(J, dur, at); ({ A, lag } = align(J, pk, T.map(t => t.a), offGrid(grid.beats), mid2(lag))); } progress(.95);
   const near = (t, w) => { let b = null; for (const p of pk) { if (p > t + w) break; if (Math.abs(p - t) < w && (b === null || Math.abs(p - t) < Math.abs(b - t))) b = p; } return b; };
-  let N = T.map((t, i) => ({ t: A[i] === null ? t.a - lag[i] : A[i], hit: A[i] !== null, d: t.b - t.a })); for (const t of hand) { const h = near(t.a, 60); N.push({ t: h === null ? t.a : h, hit: h !== null, d: t.b - t.a, keep: true }); } N.sort((p, q) => p.t - q.t); const given = N.length;
+  let N = T.map((t, i) => ({ t: A[i] === null ? t.a - lag[i] : A[i], hit: A[i] !== null, d: t.b - t.a })); for (const t of hand) { const h = near(t.a, 60); N.push({ t: h === null ? t.a : h, hit: h !== null, d: t.b - t.a, keep: true }); } N.sort((p, q) => p.t - q.t); const given = N.length; let filled = 0;
   // Taps with no hit: even them out when they sit inside a run, and leave out those where the song is silent.
   const quiet = pct(M.lev, .5) * .002; for (let i = 0; i < N.length; i++) { const c = N[i]; if (c.hit || c.keep) continue; const p = N[i - 1], q = N[i + 1]; if (p && q && p.hit && q.hit && q.t - p.t < 1200) { const m = (p.t + q.t) / 2; if (Math.abs(m - c.t) < 35) c.t = m; } else if (grid) { const g = sixteenth(grid.beats, c.t); if (Math.abs(g[0] - c.t) < TUNE.snap * g[1]) c.t = g[0]; } let e = 0; for (let k = Math.max(0, Math.round(c.t) - 40); k < Math.min(n, c.t + 120); k++) e = Math.max(e, M.lev[k]); if (e < quiet || (p && c.t - p.t < 50) || (q && q.hit && q.t - c.t < 50)) c.gone = true; } N = N.filter(c => !c.gone && c.t >= 0 && c.t < dur * 1000);
   // Two fingers on one hit.
   const O = []; for (const c of N) { const l = O[O.length - 1]; if (l && c.t - l.t < 55) { l.two = true; l.d = Math.max(l.d, c.d); if (c.hit && !l.hit) { l.t = c.t; l.hit = true; } continue; } O.push(c); }
   for (let r = 0; r < 20; r++) { let c = 0; for (let i = 1; i < O.length; i++) { const g = O[i].t - O[i - 1].t; if (g < 71) { const m = (71.5 - g) / 2; O[i].t += m; O[i - 1].t -= m; c++; } } if (!c) break; }
   const { beats, bpm } = grid || beatsOf(J, dur, []), st = strongness(beats); progress(.96);
+  // Obvious hits that were missed: as strong as the ones tapped around them, in time, in a gap that can hold them, and only where nearly every hit that strong was tapped. Where such hits were left alone, that was on purpose.
+  if (TUNE.fill && O.length > 20) { const loud = pk.filter(p => J[p] >= TUNE.strong), hasTap = t => { let a = 0, z = O.length; while (a < z) { const m = (a + z) >> 1; O[m].t < t - 45 ? a = m + 1 : z = m; } return a < O.length && O[a].t < t + 45; }, got = loud.map(hasTap), off = offGrid(beats), add = [];
+    loud.forEach((p, i) => { if (got[i] || off(p) > .2) return; let a = 0, z = O.length; while (a < z) { const m = (a + z) >> 1; O[m].t < p ? a = m + 1 : z = m; } const l = O[a - 1], r = O[a]; if (!l || !r || r.t - l.t > 1300 || l.t + l.d > p - 120 && l.d > 270) return;
+      const g = []; for (let k = Math.max(1, a - 8); k < Math.min(O.length, a + 8); k++) if (k !== a) g.push(O[k].t - O[k - 1].t); const pace = Math.max(TUNE.room, .8 * mid2(g)); if (p - l.t < pace || r.t - p < pace) return;
+      const s = []; for (let k = Math.max(0, a - 12); k < Math.min(O.length, a + 12); k++) if (O[k].hit) s.push(J[Math.round(O[k].t)] || 0); if (J[p] < pct(s, TUNE.like)) return;
+      let all = 0, yes = 0; for (let k = i - 1; k >= 0 && p - loud[k] < 6000; k--) { all++; yes += got[k]; } for (let k = i + 1; k < loud.length && loud[k] - p < 6000; k++) { all++; yes += got[k]; } if (all < 6 || yes < TUNE.sure * all) return; add.push({ t: p, hit: true, d: 0, filled: true }); });
+    O.push(...add); O.sort((p, q) => p.t - q.t); filled = add.length; }
   // What each hit sounds like, as a place from deep (0) to bright (2), compared with the sounds around it.
   for (const c of O) { const f = Math.round(c.t) >> 3, v = new Float32Array(NB); for (let k = f - 2; k <= f + 2; k++) if (k >= 0 && k < n >> 3) for (let b = 0; b < NB; b++) v[b] = Math.max(v[b], B[k * NB + b]); let s = 0, m = 0, l = 0; v.forEach((q, b) => { s += q; m += q * b; if (b < 4) l += q; }); c.s = Math.min(1, c.hit ? J[Math.min(n - 1, Math.max(0, Math.round(c.t)))] : 0); c.br = s > .02 ? m / s : null; c.low = s > .02 ? l / s : 0; c.w = st(c.t / 1000) + 1.5 * c.s; }
   let a = 0, z = 0; for (let i = 0; i < O.length; i++) { while (O[a].t < O[i].t - 4000) a++; while (z < O.length && O[z].t < O[i].t + 4000) z++; const g = O.slice(a, z).filter(c => c.br !== null).map(c => c.br).sort((p, q) => p - q); O[i].want = O[i].br === null || g.length < 4 ? 1 : 2 * g.filter(v => v < O[i].br).length / (g.length - 1); }
   for (const c of O) { c.t = c.t / 1000; c.d = c.d > 270 ? c.d / 1000 : 0; }
   for (let i = 0; i < O.length; i++) O[i].w += (O[i].d ? 3 : 0) + (O[i].two ? 1 : 0);
   lanes(O); const charts = thin(O, beats); progress(.96); arrows(charts, beats, mover(y, r)); for (const k in charts) for (const n of charts[k]) delete n.s; y = null; progress(1);
-  return { map: { v: 1, by: 'taps', bpm, steady: false, sub: 4, dur, beats, down: 0, charts }, stats: { taps: given, onHit: N.filter(c => c.hit).length, lag: mid2(lag) } };
+  return { map: { v: 1, by: 'taps', bpm, steady: false, sub: 4, dur, beats, down: 0, charts }, stats: { taps: given, onHit: N.filter(c => c.hit).length, lag: mid2(lag), filled, where: O.filter(c => c.filled).map(c => +c.t.toFixed(3)) } };
 }
 // Arrows. A tap becomes one where a sound clearly moves or a phrase ends, with room around it, and it points the way the sound goes: falling is down, rising is up, and a sound that stands still goes sideways toward the next note.
 const ROOM = { hard: .195, extreme: .172, nightmare: .172 }, ARROW = { clear: .06, every: 1.5, least: 1.6, f0: 300, bins: 130, white: 0, pow: .5, smooth: 9 };
@@ -155,5 +162,5 @@ function thin(O, beats) {
       let any = 0; for (const o of X.get(b)) if (E.every(q => Math.abs(q.t - o.t) >= LV.extreme + .0005)) { E.push(o); any++; } if (any) { full.add(b); left -= any; } } }
   E.sort((p, q) => p.t - q.t); const f = v => +v.toFixed(4), put = L => L.flatMap(o => o.ls.map(l => o.d ? { t: f(o.t), l, k: 1, d: f(o.d), s: o.s } : { t: f(o.t), l, k: 0, s: o.s })); return { hard: put(H), extreme: put(E), nightmare: put(N) };
 }
-if (typeof module !== 'undefined') module.exports = { makeLevels, mover, halve, ARROW, TUNE };
+if (typeof module !== 'undefined') module.exports = { jumps, makeLevels, mover, halve, ARROW, TUNE };
 else if (typeof WorkerGlobalScope !== 'undefined') onmessage = e => { try { postMessage({ done: makeLevels(e.data, p => postMessage({ p })) }); } catch (err) { postMessage({ error: String(err && err.message || err) }); } };
