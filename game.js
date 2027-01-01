@@ -89,7 +89,7 @@ const Game = {
   },
   score(n, e) {
     const a = Math.abs(e), j = JUDGE.find(j => a <= j.w) || JUDGE[3]; n.done = true; this.counts[j.id]++; this.pts += j.v; this.combo++; this.best = Math.max(this.best, this.combo); if ([10, 25, 50].includes(this.combo) || (this.combo && this.combo % 100 === 0)) Stage.streak(this.combo);
-    this.errs.push(e); Stage.hit(n.l, j.c, n.star); Stage.say(j.name, j.c); this.buzz && this.buzz(); this.onHud(this);
+    this.errs.push(e); Stage.hit(n.l, j.c, n.star, n.k === 2 ? n.x : null); Stage.say(j.name, j.c); this.buzz && this.buzz(); this.onHud(this);
   },
   finishHold(n, ok) { n.on = false; const now = this.time(performance.now()); this.pts += ok ? 1 : Math.max(0, Math.min(1, (now - n.t) / n.d)) * .6; if (ok) { this.combo++; this.best = Math.max(this.best, this.combo); Stage.hit(n.l, '#0a78d6'); } else if (this.running) { this.combo = 0; Stage.say('Let go early', '#c25a00'); } this.onHud(this); },
   miss(n) { n.done = true; n.lost = true; this.counts.miss++; Stage.miss(n.l); this.combo = 0; Stage.say('Miss', '#d42a3c'); this.onHud(this); },
