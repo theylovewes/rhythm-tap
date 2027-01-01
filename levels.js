@@ -1,7 +1,7 @@
 // Turns a tap-along take into three levels. Runs in a Web Worker on the phone, and in Node for tests.
 // The taps decide which sounds get notes. Measurements move each tap onto the hit it was aimed at, and pick lanes, holds, chords, swipes and what the easier levels leave out.
 'use strict';
-const TUNE = { fit: 1.2, change: .8, tight: 260, grid: .5, rate: 7, sd: 32, str: 2.2, none: 1.6, gap: 45, snap: .3, lsd: 4000 };
+const TUNE = { fit: 1.2, change: .8, tight: 260, grid: .5, rate: 5.6, share: .55, sd: 32, str: 2.2, none: 1.6, gap: 45, snap: .3, lsd: 4000 };
 const LV = { nightmare: .07, extreme: .08, hard: .095 }, REUSE = .185;
 const pct = (a, q) => { const s = Float32Array.from(a).sort(); return s.length ? s[Math.min(s.length - 1, Math.floor(q * s.length))] : 0; };
 const mid2 = a => { const s = Array.from(a).sort((p, q) => p - q); return s.length ? s[s.length >> 1] : 0; };
@@ -80,7 +80,7 @@ const offGrid = beats => t => { t /= 1000; let a = 0, z = beats.length - 2; whil
 const sixteenth = (beats, t) => { t /= 1000; let a = 0, z = beats.length - 2; while (a < z) { const m = (a + z + 1) >> 1; beats[m] <= t ? a = m : z = m - 1; } const s = (beats[a + 1] - beats[a]) / 4; return [(beats[a] + Math.round((t - beats[a]) / s) * s) * 1000, s * 1000]; };
 
 function makeLevels({ pcm, sr, down, up, x }, progress = () => {}) {
-  const dur = pcm.length / sr; let [y, r] = halve(pcm, sr); pcm = null; progress(.03); const M = jumps(y, r, p => progress(.03 + .82 * p)); y = null; const { J, B, NB, n } = M, pk = peaks(J);
+  const dur = pcm.length / sr; let [y, r] = halve(pcm, sr); pcm = null; progress(.03); const M = jumps(y, r, p => progress(.03 + .82 * p)); const { J, B, NB, n } = M, pk = peaks(J);
   // Taps added by hand while watching back were placed on purpose, so they are not part of the delay.
   const taps = down.map((d, i) => ({ a: d, b: Math.max(d, up[i]), x: x ? x[i] : 50 })).sort((p, q) => p.a - q.a), T = taps.filter(t => t.x !== -1), hand = taps.filter(t => t.x === -1);
   if (taps.length < 8) throw new Error('few taps'); let lag = [], A = []; if (T.length > 7) ({ A, lag } = align(J, pk, T.map(t => t.a))); progress(.88);
@@ -99,14 +99,34 @@ function makeLevels({ pcm, sr, down, up, x }, progress = () => {}) {
   let a = 0, z = 0; for (let i = 0; i < O.length; i++) { while (O[a].t < O[i].t - 4000) a++; while (z < O.length && O[z].t < O[i].t + 4000) z++; const g = O.slice(a, z).filter(c => c.br !== null).map(c => c.br).sort((p, q) => p - q); O[i].want = O[i].br === null || g.length < 4 ? 1 : 2 * g.filter(v => v < O[i].br).length / (g.length - 1); }
   for (const c of O) { c.t = c.t / 1000; c.d = c.d > 270 ? c.d / 1000 : 0; }
   for (let i = 0; i < O.length; i++) O[i].w += (O[i].d ? 3 : 0) + (O[i].two ? 1 : 0);
-  swipes(O); lanes(O); const charts = thin(O); progress(1);
+  lanes(O); const charts = thin(O, beats); progress(.96); arrows(charts, beats, mover(y, r)); for (const k in charts) for (const n of charts[k]) delete n.s; y = null; progress(1);
   return { map: { v: 1, by: 'taps', bpm, steady: false, sub: 4, dur, beats, down: 0, charts }, stats: { taps: given, onHit: N.filter(c => c.hit).length, lag: mid2(lag) } };
 }
-// A few swipes, on clear hits that stand alone at the end of a phrase.
-const arrow = (l, want) => l === 0 ? ['l', 2] : l === 2 ? ['r', 0] : want > 1 ? ['u', 2] : ['d', 0];
-function swipes(O) {
-  const c = []; let busy = -9; for (let i = 0; i < O.length; i++) { const o = O[i], p = O[i - 1], q = O[i + 1]; if (!o.d && !o.two && o.s > .25 && p && o.t - p.t >= .2 && q && q.t - o.t >= .2 && o.t - busy > .4) c.push([o.s + Math.min(1.2, 1.5 * (q.t - o.t) + .7 * (o.t - p.t)) + (o.w > 3 ? .3 : 0), o]); if (o.d) busy = Math.max(busy, o.t + o.d); }
-  c.sort((p, q) => q[0] - p[0]); const done = [], max = Math.max(3, Math.round(O[O.length - 1].t / 32)); for (const [, o] of c) { if (done.length >= max) break; if (done.every(t => Math.abs(t - o.t) > 11)) { o.sw = true; done.push(o.t); } }
+// Arrows. A tap becomes one where a sound clearly moves or a phrase ends, with room around it, and it points the way the sound goes: falling is down, rising is up, and a sound that stands still goes sideways toward the next note.
+const ROOM = { hard: .195, extreme: .172, nightmare: .172 }, ARROW = { clear: .06, every: 1.5, least: 1.6, f0: 300, bins: 130, white: 0, pow: .5, smooth: 9 };
+function fft(re, im) {
+  const n = re.length; for (let i = 1, j = 0; i < n; i++) { let b = n >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
+  for (let L = 2; L <= n; L <<= 1) { const a = -2 * Math.PI / L, h = L >> 1; for (let k = 0; k < h; k++) { const c = Math.cos(a * k), s = Math.sin(a * k); for (let i = k; i < n; i += L) { const j = i + h, x = re[j] * c - im[j] * s, y = re[j] * s + im[j] * c; re[j] = re[i] - x; im[j] = im[i] - y; re[i] += x; im[i] += y; } } }
+}
+// Which way the pitch goes: two spectra on a scale of thirds of a semitone are slid over each other, and the best fit is the movement.
+function mover(y, sr) {
+  const step = Math.max(1, Math.round(sr / 11025)), R = sr / step, NF = 1024, NZ = 2048, G = ARROW.bins, idx = Array.from({ length: G }, (_, i) => ARROW.f0 * 2 ** (i / 36) * NZ / R), win = Float32Array.from({ length: NF }, (_, i) => .5 - .5 * Math.cos(2 * Math.PI * i / NF)), D = 36;
+  const spec = (a, b) => { const o = new Float32Array(G), m = Math.max(1, Math.round((b - a) / .02)); for (let q = 0; q < m; q++) { const c = Math.round((a + (q + .5) * (b - a) / m) * R) - NF / 2, re = new Float32Array(NZ), im = new Float32Array(NZ); for (let i = 0; i < NF; i++) { let v = 0; for (let k = 0; k < step; k++) v += y[(c + i) * step + k] || 0; re[i] = v * win[i]; } fft(re, im); for (let i = 0; i < G; i++) { const k = Math.floor(idx[i]), r = idx[i] - k; o[i] += Math.hypot(re[k], im[k]) * (1 - r) + Math.hypot(re[k + 1], im[k + 1]) * r; } }
+    const s = o.map(v => v ** ARROW.pow), z = new Float32Array(G), w = ARROW.smooth; for (let i = 0; i < G; i++) { let t = 0; for (let k = -w; k <= w; k++) t += s[i + k] || 0; t /= 2 * w + 1; z[i] = Math.max(0, s[i] - t) / (t ** ARROW.white + 1e-6); } return z; };
+  const shift = (a, b) => { let A = 0, B = 0; for (let i = 0; i < G; i++) { A += a[i] * a[i]; B += b[i] * b[i]; } if (A < 1e-9 || B < 1e-9) return [0, 0]; const c = []; for (let d = -D; d <= D; d++) { let v = 0; for (let i = Math.max(0, -d); i < Math.min(G, G - d); i++) v += a[i] * b[i + d]; c.push(v / Math.sqrt(A * B) * (1 - .002 * Math.abs(d))); } let k = 0; c.forEach((v, i) => { if (v > c[k]) k = i; }); return [(k - D) / 3, c[k] - Math.max(c[D - 1], c[D], c[D + 1])]; };
+  return (t, next) => { const e = Math.min(next, t + .4); if (e - t > .16) { const g = shift(spec(t + .03, t + .07), spec(e - .06, e - .02)); if (Math.abs(g[0]) >= 1 && Math.abs(g[0]) <= 9 && g[1] > ARROW.clear) return g; } if (next - t < .9) { const g = shift(spec(t + .04, t + .1), spec(next + .04, next + .1)); if (Math.abs(g[0]) >= .9 && Math.abs(g[0]) <= 11 && g[1] > ARROW.clear) return g; } return [0, 0]; };
+}
+function arrows(charts, beats, move) {
+  const N = charts.nightmare, T = [...new Set(N.map(n => n.t))], at = {}; for (const k in charts) { at[k] = new Map(); charts[k].forEach((n, i) => at[k].set(n.t, at[k].has(n.t) ? -1 : i)); }
+  const beatNo = t => { let a = 0, z = beats.length - 2; while (a < z) { const m = (a + z + 1) >> 1; beats[m] <= t + .03 ? a = m : z = m - 1; } return [a, (t - beats[a]) / (beats[a + 1] - beats[a])]; };
+  // The lanes an arrow could also use when swipes are turned into taps, or none if it has no room on this level.
+  const fit = (k, t) => { const i = at[k].get(t), c = charts[k]; if (i === undefined || i < 0 || c[i].k) return []; const n = c[i], near = []; for (let j = i - 1; j >= 0 && t - c[j].t < 40; j--) near.push(c[j]); for (let j = i + 1; j < c.length && c[j].t - t < .5; j++) near.push(c[j]);
+    for (const o of near) { const g = o.t - t; if (Math.abs(g) < ROOM[k] || (o.k === 2 && Math.abs(g) < 1) || (o.k === 1 && g < 0 && o.t + o.d + .18 > t)) return []; } return [0, 1, 2].filter(a => a !== n.l && (k === 'hard' || near.every(o => !(o.l === a || (o.k === 2 && o.a === a)) || (o.t > t ? o.t - t >= .19 : t - o.t - (o.d || 0) >= (o.k === 1 ? .1 : .19))))); };
+  const C = []; for (const n of N) { if (n.k || n.s < .25) continue; const t = n.t, L = Object.keys(charts).filter(k => fit(k, t).length); if (L.length < 2) continue; const i = T.indexOf(t), p = i ? T[i - 1] : t - 2, q = i + 1 < T.length ? T[i + 1] : t + 2, [b, f] = beatNo(t), g = move(t, q), nl = N.filter(o => o.t === q).map(o => o.l), d = (nl.length === 1 ? nl[0] : n.l) - n.l;
+    C.push({ t, l: n.l, d, g, b, f, s: n.s + .6 * Math.min(1, Math.max(0, (q - t) / (t - p + .001) - 1)) + .35 * Math.min(1, (q - t) / .6) + (n.br > .6 ? .2 : 0) + .2 * L.length + (g[0] ? .3 + Math.min(.5, 2 * g[1]) : d ? 0 : -.25) }); }
+  const S = []; for (;;) { let b = null, bv = ARROW.least; for (const c of C) { if (S.some(o => Math.abs(o.t - c.t) < ARROW.every)) continue; const v = c.s + (S.some(o => o.b !== c.b && Math.abs(o.b - c.b) <= 8 && (c.b - o.b) % 4 === 0 && Math.abs(o.f - c.f) < .09) ? .35 : 0); if (v > bv) { bv = v; b = c; } } if (!b) break; S.push(b); C.splice(C.indexOf(b), 1); }
+  let side = 1; for (const c of S.sort((p, q) => p.t - q.t)) { let x; if (c.g[0]) x = c.g[0] > 0 ? 'u' : 'd'; else { const e = c.d || (c.l === 0 ? 1 : c.l === 2 ? -1 : side); side = -side; x = e > 0 ? 'r' : 'l'; }
+    for (const k in charts) { const f = fit(k, c.t); if (!f.length) continue; const n = charts[k][at[k].get(c.t)], want = { l: 0, r: 2, u: 2, d: 0 }[x]; n.k = 2; n.x = x; n.a = f.reduce((p, q) => Math.abs(q - want) < Math.abs(p - want) ? q : p); } }
 }
 // Lanes: each sound wants a side, deep on the left and bright on the right, but one finger never has to hit the same lane twice in a hurry.
 function lanes(O) {
@@ -115,23 +135,25 @@ function lanes(O) {
     const gap = i ? o.t - O[i - 1].t : 9, nx = O[i + 1] ? O[i + 1].t - o.t : 9, out = []; // chords need room
     for (const s of beam) {
       const held = s.held.filter(t => t > o.t + .02), fits = l => o.t >= s.free[l], opts = [];
-      if (held.length < 2) for (let l = 0; l < 3; l++) if (fits(l) && (!o.sw || fits(arrow(l, o.want)[1]))) { let c = .75 * Math.abs(l - o.want) * (gap < .2 ? .6 : 1) + (o.low > .45 && l ? .5 : 0); const g = o.t - s.last[l]; if (l === s.p1) c += gap < .3 ? 1.6 : gap < .5 ? .45 : .1; else if (g < .3 && l === s.p2) c += .12; if (gap < .25 && s.p1 >= 0 && Math.abs(l - s.p1) === 2) c += .1; if (o.sw && l !== 1) c += .3; opts.push([c, [l]]); }
+      if (held.length < 2) for (let l = 0; l < 3; l++) if (fits(l)) { let c = .75 * Math.abs(l - o.want) * (gap < .2 ? .6 : 1) + (o.low > .45 && l ? .5 : 0); const g = o.t - s.last[l]; if (l === s.p1) c += gap < .3 ? 1.6 : gap < .5 ? .45 : .1; else if (g < .3 && l === s.p2) c += .12; if (gap < .25 && s.p1 >= 0 && Math.abs(l - s.p1) === 2) c += .1; opts.push([c, [l]]); }
       if (o.two && !held.length && gap > .17 && nx > .17) for (const [k, p] of P.entries()) if (p.every(fits)) opts.push([-1.2 + (k ? .25 : 0), p]);
       if (!opts.length) opts.push([6, []]);
-      for (const [c, ls] of opts) { const free = s.free.slice(), last = s.last.slice(); for (const l of ls) { free[l] = o.d ? o.t + o.d + .09 : o.t + REUSE; last[l] = o.t; if (o.sw) { const a = arrow(l, o.want)[1]; free[a] = o.t + REUSE; last[a] = o.t; } } out.push({ c: s.c + c, free, last, held: o.d ? held.concat(ls.map(() => o.t + o.d)) : held, h: { ls, up: s.h }, p1: ls.length === 1 ? ls[0] : ls.length ? -1 : s.p1, p2: s.p1 }); }
+      for (const [c, ls] of opts) { const free = s.free.slice(), last = s.last.slice(); for (const l of ls) { free[l] = o.d ? o.t + o.d + .09 : o.t + REUSE; last[l] = o.t; } out.push({ c: s.c + c, free, last, held: o.d ? held.concat(ls.map(() => o.t + o.d)) : held, h: { ls, up: s.h }, p1: ls.length === 1 ? ls[0] : ls.length ? -1 : s.p1, p2: s.p1 }); }
     }
     out.sort((p, q) => p.c - q.c); const seen = new Set(); beam = []; for (const s of out) { const k = s.p1 + ',' + s.p2 + ',' + s.free.map(v => v > o.t ? Math.round((v - o.t) * 200) : 0).join(); if (seen.has(k)) continue; seen.add(k); beam.push(s); if (beam.length >= 50) break; }
   });
   let h = beam[0].h; for (let i = O.length - 1; i >= 0; i--) { O[i].ls = h.ls; h = h.up; }
 }
-function thin(O) {
-  const live = O.filter(o => o.ls.length), cut = (list, gap, rate, room) => {
-    const sw = list.filter(o => o.sw); let a = list.filter(o => o.sw || !sw.some(s => Math.abs(s.t - o.t) < room + .001)); for (let i = 1; i < a.length;) { if (a[i].t - a[i - 1].t < gap + .0004) { a.splice(a[i - 1].w + (a[i - 1].sw ? 4 : 0) < a[i].w + (a[i].sw ? 4 : 0) ? i - 1 : i, 1); i = Math.max(1, i - 1); } else i++; }
-    // In the busiest stretches the weakest notes go first, until the pace fits the level.
-    for (let go = true; go;) { go = false; let z = 0; for (let i = 0; i < a.length; i++) { z = Math.max(z, i); while (z < a.length && a[z].t < a[i].t + 2) z++; if (z - i > rate * 2) { let b = -1, bw = 1e9; for (let k = i + 1; k < z - 1; k++) { const g = Math.min(a[k].t - a[k - 1].t, a[k + 1].t - a[k].t); if (a[k].d || a[k].sw) continue; const w = a[k].w + 6 * Math.max(0, g - .1); if (w < bw) { bw = w; b = k; } } if (b > 0) { a.splice(b, 1); z = Math.min(z - 1, a.length); go = true; } } } } return a; };
-  const E = cut(live, LV.extreme, TUNE.rate, .22), H = cut(E, LV.hard, 5.6, .28), f = v => +v.toFixed(4);
-  const put = L => L.flatMap(o => { if (o.sw) { const l = o.ls[0], [x, a] = arrow(l, o.want); return [{ t: f(o.t), l, k: 2, x, a }]; } return o.ls.map(l => o.d ? { t: f(o.t), l, k: 1, d: f(o.d) } : { t: f(o.t), l, k: 0 }); });
-  return { hard: put(H), extreme: put(E), nightmare: put(live) };
+// Nightmare is every tap. Hard leaves out the weakest notes of the fast parts. Extreme gets about half of those back, a whole beat at a time, so its runs stay real runs but stop for breath.
+function thin(O, beats) {
+  const N = O.filter(o => o.ls.length), H = N.slice(), gap = LV.hard + .0004;
+  for (let i = 1; i < H.length;) { if (H[i].t - H[i - 1].t < gap) { H.splice(H[i - 1].w < H[i].w ? i - 1 : i, 1); i = Math.max(1, i - 1); } else i++; }
+  for (let go = true; go;) { go = false; let z = 0; for (let i = 0; i < H.length; i++) { z = Math.max(z, i); while (z < H.length && H[z].t < H[i].t + 2) z++; if (z - i <= TUNE.rate * 2) continue; let b = -1, bw = 1e9; for (let k = i + 1; k < z - 1; k++) { if (H[k].d) continue; const w = H[k].w + 6 * Math.max(0, Math.min(H[k].t - H[k - 1].t, H[k + 1].t - H[k].t) - .1); if (w < bw) { bw = w; b = k; } } if (b > 0) { H.splice(b, 1); z = Math.min(z - 1, H.length); go = true; } } }
+  const inH = new Set(H), X = new Map(); let k = 0; for (const o of N) { while (k < beats.length - 2 && beats[k + 1] <= o.t + .02) k++; if (!inH.has(o)) X.has(k) ? X.get(k).push(o) : X.set(k, [o]); }
+  const E = H.slice(), full = new Set(), has = j => full.has(j); for (let w = 0; w < beats.length; w += 16) { const c = []; for (let b = w; b < w + 16; b++) if (X.has(b)) c.push(b); let left = TUNE.share * c.reduce((q, b) => q + X.get(b).length, 0);
+    while (c.length && left > .4) { let b = c[0], bv = -1; for (const j of c) { const g = X.get(j), v = g.reduce((q, o) => q + o.s, 0) / g.length + .25 * has(j - 4) + .1 * has(j - 8); if (v > bv) { bv = v; b = j; } } c.splice(c.indexOf(b), 1); if ((has(b - 1) && has(b - 2)) || (has(b + 1) && has(b + 2)) || (has(b - 1) && has(b + 1))) continue;
+      let any = 0; for (const o of X.get(b)) if (E.every(q => Math.abs(q.t - o.t) >= LV.extreme + .0005)) { E.push(o); any++; } if (any) { full.add(b); left -= any; } } }
+  E.sort((p, q) => p.t - q.t); const f = v => +v.toFixed(4), put = L => L.flatMap(o => o.ls.map(l => o.d ? { t: f(o.t), l, k: 1, d: f(o.d), s: o.s } : { t: f(o.t), l, k: 0, s: o.s })); return { hard: put(H), extreme: put(E), nightmare: put(N) };
 }
-if (typeof module !== 'undefined') module.exports = { makeLevels, TUNE };
+if (typeof module !== 'undefined') module.exports = { makeLevels, mover, halve, ARROW, TUNE };
 else if (typeof WorkerGlobalScope !== 'undefined') onmessage = e => { try { postMessage({ done: makeLevels(e.data, p => postMessage({ p })) }); } catch (err) { postMessage({ error: String(err && err.message || err) }); } };
