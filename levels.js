@@ -1,7 +1,7 @@
 // Turns a tap-along take into three levels. Runs in a Web Worker on the phone, and in Node for tests.
 // The taps decide which sounds get notes. Measurements move each tap onto the hit it was aimed at, and pick lanes, holds, chords, swipes and what the easier levels leave out.
 'use strict';
-const TUNE = { fit: 1.2, change: .8, tight: 260, grid: .5, rate: 7 };
+const TUNE = { fit: 1.2, change: .8, tight: 260, grid: .5, rate: 7, sd: 32, str: 2.2, none: 1.6, gap: 45, snap: .3, lsd: 4000 };
 const LV = { nightmare: .07, extreme: .08, hard: .095 }, REUSE = .185;
 const pct = (a, q) => { const s = Float32Array.from(a).sort(); return s.length ? s[Math.min(s.length - 1, Math.floor(q * s.length))] : 0; };
 const mid2 = a => { const s = Array.from(a).sort((p, q) => p - q); return s.length ? s[s.length >> 1] : 0; };
@@ -42,11 +42,11 @@ function findLag(J, T) {
 function align(J, pk, T, near = null, l0 = findLag(J, T), tol = 105) {
   const n = T.length, lag = new Float64Array(n).fill(l0); let A = [], lo;
   for (let round = 0; round < 4; round++) {
-    const C = []; lo = 0; for (let i = 0; i < n; i++) { const u = T[i] - lag[i]; let a = 0, z = pk.length; while (a < z) { const m = (a + z) >> 1; pk[m] < u - tol ? a = m + 1 : z = m; } const c = []; for (let k = a; k < pk.length && pk[k] < u + tol; k++) c.push([pk[k], .5 * ((u - pk[k]) / 32) ** 2 - 2.2 * Math.min(1, J[pk[k]]) + (near ? TUNE.grid * near(pk[k]) : 0)]); c.push([null, 1.6]); C.push(c); }
+    const C = []; lo = 0; for (let i = 0; i < n; i++) { const u = T[i] - lag[i]; let a = 0, z = pk.length; while (a < z) { const m = (a + z) >> 1; pk[m] < u - tol ? a = m + 1 : z = m; } const c = []; for (let k = a; k < pk.length && pk[k] < u + tol; k++) c.push([pk[k], .5 * ((u - pk[k]) / TUNE.sd) ** 2 - TUNE.str * Math.min(1, J[pk[k]]) + (near ? TUNE.grid * near(pk[k]) : 0)]); c.push([null, TUNE.none]); C.push(c); }
     const K = [C[0].map(c => [c[1], -1])];
-    for (let i = 1; i < n; i++) { const g = T[i] - T[i - 1], two = g < 45, r = []; for (const [h, e] of C[i]) { let b = 1e9, bj = 0; for (let j = 0; j < C[i - 1].length; j++) { const h0 = C[i - 1][j][0]; let v = K[i - 1][j][0]; if (h !== null && h0 !== null) { const d = h - h0; if ((d <= 0 && !two) || (two && (d > 60 || d < 0))) continue; if (!(two && d === 0)) v += .5 * ((g - d) / 30) ** 2 * (g < 700 ? 1 : .2); } if (v < b) { b = v; bj = j; } } r.push([b + e, bj]); } K.push(r); }
+    for (let i = 1; i < n; i++) { const g = T[i] - T[i - 1], two = g < 45, r = []; for (const [h, e] of C[i]) { let b = 1e9, bj = 0; for (let j = 0; j < C[i - 1].length; j++) { const h0 = C[i - 1][j][0]; let v = K[i - 1][j][0]; if (h !== null && h0 !== null) { const d = h - h0; if ((d <= 0 && !two) || (two && (d > 60 || d < 0))) continue; if (!(two && d === 0)) v += .5 * ((g - d) / TUNE.gap) ** 2 * (g < 700 ? 1 : .2); } if (v < b) { b = v; bj = j; } } r.push([b + e, bj]); } K.push(r); }
     let j = 0; K[n - 1].forEach((x, i) => { if (x[0] < K[n - 1][j][0]) j = i; }); A = Array(n); for (let i = n - 1; i >= 0; i--) { A[i] = C[i][j][0]; j = K[i][j][1]; }
-    const nl = lag.slice(); let a = 0, z = 0; for (let i = 0; i < n; i++) { while (T[a] < T[i] - 4000) a++; while (z < n && T[z] < T[i] + 4000) z++; const r = []; for (let q = a; q < z; q++) if (A[q] !== null) r.push(T[q] - A[q]); if (r.length > 6) nl[i] = mid2(r); } lag.set(nl);
+    const nl = lag.slice(); let a = 0, z = 0; for (let i = 0; i < n; i++) { while (T[a] < T[i] - TUNE.lsd) a++; while (z < n && T[z] < T[i] + TUNE.lsd) z++; const r = []; for (let q = a; q < z; q++) if (A[q] !== null) r.push(T[q] - A[q]); if (r.length > 6) nl[i] = mid2(r); } lag.set(nl);
   }
   return { A, lag };
 }
@@ -76,6 +76,8 @@ function strongness(beats) { let k = 0; return t => { while (k > 0 && beats[k] >
 
 // 0 on a sixteenth, up to 1 halfway between two.
 const offGrid = beats => t => { t /= 1000; let a = 0, z = beats.length - 2; while (a < z) { const m = (a + z + 1) >> 1; beats[m] <= t ? a = m : z = m - 1; } const q = (t - beats[a]) / (beats[a + 1] - beats[a]) * 4, d = Math.min(1, Math.abs(q - Math.round(q)) * 2); return d * d * (3 - 2 * d); };
+// The nearest sixteenth in ms, and how long one is.
+const sixteenth = (beats, t) => { t /= 1000; let a = 0, z = beats.length - 2; while (a < z) { const m = (a + z + 1) >> 1; beats[m] <= t ? a = m : z = m - 1; } const s = (beats[a + 1] - beats[a]) / 4; return [(beats[a] + Math.round((t - beats[a]) / s) * s) * 1000, s * 1000]; };
 
 function makeLevels({ pcm, sr, down, up, x }, progress = () => {}) {
   const dur = pcm.length / sr; let [y, r] = halve(pcm, sr); pcm = null; progress(.03); const M = jumps(y, r, p => progress(.03 + .82 * p)); y = null; const { J, B, NB, n } = M, pk = peaks(J);
@@ -87,7 +89,7 @@ function makeLevels({ pcm, sr, down, up, x }, progress = () => {}) {
   const near = (t, w) => { let b = null; for (const p of pk) { if (p > t + w) break; if (Math.abs(p - t) < w && (b === null || Math.abs(p - t) < Math.abs(b - t))) b = p; } return b; };
   let N = T.map((t, i) => ({ t: A[i] === null ? t.a - lag[i] : A[i], hit: A[i] !== null, d: t.b - t.a })); for (const t of hand) { const h = near(t.a, 60); N.push({ t: h === null ? t.a : h, hit: h !== null, d: t.b - t.a, keep: true }); } N.sort((p, q) => p.t - q.t); const given = N.length;
   // Taps with no hit: even them out when they sit inside a run, and leave out those where the song is silent.
-  const quiet = pct(M.lev, .5) * .002; for (let i = 0; i < N.length; i++) { const c = N[i]; if (c.hit || c.keep) continue; const p = N[i - 1], q = N[i + 1]; if (p && q && p.hit && q.hit && q.t - p.t < 1200) { const m = (p.t + q.t) / 2; if (Math.abs(m - c.t) < 35) c.t = m; } let e = 0; for (let k = Math.max(0, Math.round(c.t) - 40); k < Math.min(n, c.t + 120); k++) e = Math.max(e, M.lev[k]); if (e < quiet || (p && c.t - p.t < 50) || (q && q.hit && q.t - c.t < 50)) c.gone = true; } N = N.filter(c => !c.gone && c.t >= 0 && c.t < dur * 1000);
+  const quiet = pct(M.lev, .5) * .002; for (let i = 0; i < N.length; i++) { const c = N[i]; if (c.hit || c.keep) continue; const p = N[i - 1], q = N[i + 1]; if (p && q && p.hit && q.hit && q.t - p.t < 1200) { const m = (p.t + q.t) / 2; if (Math.abs(m - c.t) < 35) c.t = m; } else if (grid) { const g = sixteenth(grid.beats, c.t); if (Math.abs(g[0] - c.t) < TUNE.snap * g[1]) c.t = g[0]; } let e = 0; for (let k = Math.max(0, Math.round(c.t) - 40); k < Math.min(n, c.t + 120); k++) e = Math.max(e, M.lev[k]); if (e < quiet || (p && c.t - p.t < 50) || (q && q.hit && q.t - c.t < 50)) c.gone = true; } N = N.filter(c => !c.gone && c.t >= 0 && c.t < dur * 1000);
   // Two fingers on one hit.
   const O = []; for (const c of N) { const l = O[O.length - 1]; if (l && c.t - l.t < 55) { l.two = true; l.d = Math.max(l.d, c.d); if (c.hit && !l.hit) { l.t = c.t; l.hit = true; } continue; } O.push(c); }
   for (let r = 0; r < 20; r++) { let c = 0; for (let i = 1; i < O.length; i++) { const g = O[i].t - O[i - 1].t; if (g < 71) { const m = (71.5 - g) / 2; O[i].t += m; O[i - 1].t -= m; c++; } } if (!c) break; }
