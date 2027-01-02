@@ -30,12 +30,12 @@ const Game = {
     }
     this.notes.sort((a, b) => a.t - b.t); this.spacing();
     // Four stage changes, each on the plain tap nearest to a fifth of the way through. That tap gets the logo tile.
-    this.marks = []; for (let i = 1; i < 5; i++) { const w = this.buffer.duration * i / 5; let b = null; for (const n of this.notes) if (n.k === 0 && !n.star && (!b || Math.abs(n.t - w) < Math.abs(b.t - w))) b = n; if (b) { b.star = true; this.marks.push(b.t); } } this.marks.sort((a, b) => a - b);
+    this.marks = []; if (!o.practice) for (let i = 1; i < 5; i++) { const w = this.buffer.duration * i / 5; let b = null; for (const n of this.notes) if (n.k === 0 && !n.star && (!b || Math.abs(n.t - w) < Math.abs(b.t - w))) b = n; if (b) { b.star = true; this.marks.push(b.t); } } this.marks.sort((a, b) => a - b);
     this.units = this.notes.reduce((s, n) => s + (n.k === 1 ? 2 : 1), 0) || 1;
     this.pts = 0; this.combo = 0; this.best = 0; this.counts = { pp: 0, p: 0, g: 0, o: 0, miss: 0 }; this.errs = []; this.touch = new Map(); this.down3 = [0, 0, 0]; this.first = 0; this.firstBeat = 0;
-    this.look = LOOK[o.diff] / o.speed; this.live = true; this.over = false; this.pos = 0; Stage.clear();
+    this.look = LOOK[o.diff] / o.speed / (o.practice ? o.rate : 1); this.practice = !!o.practice; this.goal = undefined; this.live = true; this.over = false; this.pos = 0; Stage.clear();
     // A long quiet intro is skipped: start a few seconds before the first note.
-    const f = this.notes[0] ? this.notes[0].t : 0; this.play(f > 5 ? f - 3 : Math.min(0, f - 2.2)); this.onHud(this);
+    const f = this.notes[0] ? this.notes[0].t : 0; if (o.practice) this.goal = f - .2; this.play(f > 5 && !o.practice ? f - 3 : Math.min(0, f - 2.2)); this.onHud(this);
   },
   // How close the nearest neighbor in the same lane is, so the tiles can be sized to fit.
   spacing() { const last = [null, null, null]; for (const n of this.notes) { n.gap = 9; const p = last[n.l]; if (p) { const d = n.t - p.t - (p.d || 0); n.gap = Math.max(.05, d); p.gap = Math.min(p.gap, n.gap); } last[n.l] = n; }
@@ -71,7 +71,7 @@ const Game = {
     Stage.draw({ t, wave: this.wave, marks: this.marks, look: this.look, notes: this.notes, first: this.first, beats, firstBeat: this.firstBeat, down: this.map.down, down3: this.down3, combo: this.combo, diff: this.diff, count: back });
     this.onTick && this.onTick(part, t);
     const last = this.notes[this.notes.length - 1];
-    if (t > this.buffer.duration + .3 || (last && t > last.t + (last.d || 0) + 2.5) || !last) return this.end();
+    if (t > this.buffer.duration + .3 || (last && t > last.t + (last.d || 0) + (this.practice ? .7 : 2.5)) || !last) return this.end();
     this.raf = requestAnimationFrame(() => this.frame());
   },
   press(id, x, y, p, lane) {

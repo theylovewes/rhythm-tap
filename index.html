@@ -24,7 +24,7 @@
   <div id="now"><h2 id="nTitle"></h2><p id="nArtist"></p></div>
   <div id="feed" aria-label="Songs"></div>
   <div id="nStars" class="stars"></div>
-  <div id="nRow"><button id="taps" aria-pressed="false">Taps<br>only</button><b id="nBest"></b><span id="side"><button id="more" aria-label="Edit song">&#8943;</button><button id="tapBtn"><i></i>Tap<br>along</button></span></div>
+  <div id="nRow"><span id="left"><button id="taps" aria-pressed="false">Taps<br>only</button><button id="pracBtn">Prac-<br>tice</button></span><b id="nBest"></b><span id="side"><button id="more" aria-label="Edit song">&#8943;</button><button id="tapBtn"><i></i>Tap<br>along</button></span></div>
   <div id="ctrl"><button id="prev" aria-label="Previous song"><svg viewBox="0 0 24 24"><path d="M4 4h3v16H4zM21 4v16L8 12z"/></svg></button><button id="play">Play<i id="nKind"></i></button><button id="next" aria-label="Next song"><svg viewBox="0 0 24 24"><path d="M17 4h3v16h-3zM3 4v16l13-8z"/></svg></button></div>
   <div id="dock"><div id="diffs" role="radiogroup" aria-label="Difficulty"></div><button id="songsBtn"><b id="count"></b><span>Songs</span></button></div>
 </main>
@@ -64,13 +64,14 @@
 <section id="hud" hidden>
   <div id="ticks" aria-hidden="true" hidden><i><input type="checkbox" switch tabindex="-1"></i><i><input type="checkbox" switch tabindex="-1"></i><i><input type="checkbox" switch tabindex="-1"></i></div>
   <div id="disc"><svg viewBox="0 0 100 100" aria-hidden="true"><path class="a" d="M22 62A30 30 0 0 0 78 62"/><path id="arc" class="a" pathLength="100" d="M22 62A30 30 0 0 0 78 62"/></svg><div id="dArt" class="art"></div><div id="dText"><small id="stageNo"></small><b id="score">0</b><span id="multi"><i>x</i><span id="mult">1</span></span></div></div>
+  <p id="pInfo" hidden></p>
   <button id="back" aria-label="Back to songs"><svg viewBox="0 0 24 24"><path d="M15 6L8 12l7 6z"/></svg></button>
   <button id="pause" aria-label="Pause"><i></i><i></i></button>
 </section>
 
 <section id="paused" class="screen veil" hidden>
   <div class="mid"><h2>Paused</h2>
-    <button id="resume" class="go">Resume</button><button id="restart" class="alt">Restart</button><button id="quit" class="alt">Leave song</button></div>
+    <button id="resume" class="go">Resume</button><button id="restart" class="alt">Restart</button><button id="toPrac" class="alt">Practice this part</button><button id="quit" class="alt">Leave song</button></div>
 </section>
 
 <section id="result" class="screen" hidden>
@@ -95,7 +96,25 @@
     <button id="openCal" class="alt">Match timing by tapping</button>
     <div class="row"><span>Note speed<small id="spdText"></small></span><div class="step"><button id="spdDown" aria-label="Slower">&minus;</button><button id="spdUp" aria-label="Faster">+</button></div></div>
     <label class="switch"><span>Vibration<small>Experimental. On iPhone it's a small tick at most.</small></span><input id="vibe" type="checkbox"></label>
+    <fieldset id="backup"><legend>Backup</legend>
+      <p class="note">Keeps your scores, your taps and the levels you made. <span id="kLast"></span>.</p>
+      <label class="switch"><span>Include the songs<small>Bigger file, but it brings everything back by itself.</small></span><input id="kSongs" type="checkbox" checked></label>
+      <button id="kMake" class="alt">Make a backup</button><button id="kSave" class="go" hidden></button>
+      <button id="kBack" class="alt">Restore a backup</button>
+    </fieldset>
   </div>
+</section>
+
+<section id="prac" class="screen" hidden>
+  <header><button id="pBack" class="back">Back</button></header>
+  <div class="mid left"><h2>Practice</h2><p id="pTitle"></p>
+    <div class="seg three" id="pDiff" role="group" aria-label="Difficulty"><button data-v="hard">Hard</button><button data-v="extreme">Extreme</button><button data-v="nightmare">Nightmare</button></div>
+    <canvas id="pMap" aria-label="Whole song. Drag the yellow ends to pick the part."></canvas>
+    <div class="ends"><div><span>From</span><b id="pA"></b><div class="step"><button id="pA0" aria-label="Start a second earlier">&minus;</button><button id="pA1" aria-label="Start a second later">+</button></div></div><div><span>To</span><b id="pB"></b><div class="step"><button id="pB0" aria-label="End a second earlier">&minus;</button><button id="pB1" aria-label="End a second later">+</button></div></div></div>
+    <p id="pLen" role="status"></p>
+    <fieldset><legend>Speed</legend><div class="seg four" id="pSpeed"><button data-v="0.5">50%</button><button data-v="0.65">65%</button><button data-v="0.8">80%</button><button data-v="1">Full</button></div></fieldset>
+    <p class="note">It repeats until you pause. Practice doesn't change your best scores.</p></div>
+  <footer><button id="pGo" class="go">Start</button></footer>
 </section>
 
 <section id="cal" class="screen" hidden>
@@ -138,6 +157,8 @@
 <script src="stage.js"></script>
 <script src="game.js"></script>
 <script src="tap.js"></script>
+<script src="practice.js"></script>
+<script src="backup.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

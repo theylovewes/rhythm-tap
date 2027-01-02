@@ -3,9 +3,11 @@
 const $ = id => document.getElementById(id), DN = { hard: 'Hard', extreme: 'Extreme', nightmare: 'Nightmare' };
 const set = Object.assign({ out: 'wired', wired: 0, bt: 0.16, speed: 1, vibe: false, tapOnly: false, diff: 'hard' }, Store.get('settings', {}));
 const order = (a, b) => (b.added || 0) - (a.added || 0);
-const keep = () => Store.set('settings', set); let songs = [], cur = null, loaded = null, lock = null;
+const keep = () => Store.set('settings', set); let songs = [], ghosts = [], cur = null, loaded = null, lock = null;
 const STAR = on => `<svg class="star${on ? ' on' : ''}" viewBox="0 0 24 24"><path d="M12 1.8l3.1 6.6 7.2.9-5.3 5 1.4 7.1L12 17.9l-6.4 3.5 1.4-7.1-5.3-5 7.2-.9z"/></svg>`;
 const starRow = n => [1, 2, 3, 4, 5].map(i => STAR(i <= n)).join(''), dots = n => [1, 2, 3, 4, 5].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('');
+// Best accuracy as a percentage. Rounded down, so 100% always means a perfect run.
+const pct = score => score >= 100000 ? '100%' : (Math.floor(score / 100) / 10).toFixed(1) + '%';
 const best = (id, d) => Store.get(`best.${id}.${d}`, null);
 
 const TABS = ['home', 'library', 'settings'];
@@ -42,9 +44,9 @@ const madeBy = s => s.id === 'demo' ? 'Practice' : s.map && s.map.by === 'taps' 
 // Audio comes from the app itself for built-in songs, and from this phone for added ones.
 async function audioOf(s) { if (!isBuilt(s)) return Store.audio(s.id); const r = await fetch(s.file); if (!r.ok) throw new Error('audio ' + r.status); return r.arrayBuffer(); }
 function refresh() {
-  if (!cur) return; const r = best(cur.id, set.diff); $('nTitle').textContent = cur.title; $('nArtist').textContent = cur.artist === 'Unknown artist' ? '' : cur.artist; $('nStars').innerHTML = starRow(r ? r.stars : 0); const noNotes = bare(cur), tk = noNotes && Take.get(cur); $('home').classList.toggle('untapped', noNotes); $('nBest').textContent = noNotes ? 'No notes yet' : r ? r.score.toLocaleString() : 'New song'; $('play').firstChild.data = noNotes ? 'Tap along' : 'Play'; $('tapBtn').hidden = noNotes || cur.id === 'demo'; $('more').hidden = cur.id === 'demo' || isBuilt(cur) && !(cur.map && cur.map.by === 'taps' && packFor(cur));
+  if (!cur) return; const r = best(cur.id, set.diff); $('nTitle').textContent = cur.title; $('nArtist').textContent = cur.artist === 'Unknown artist' ? '' : cur.artist; $('nStars').innerHTML = starRow(r ? r.stars : 0); const noNotes = bare(cur), tk = noNotes && Take.get(cur); $('home').classList.toggle('untapped', noNotes); $('nBest').textContent = noNotes ? 'No notes yet' : r ? 'Best ' + pct(r.score) : 'New song'; $('pracBtn').hidden = noNotes; $('play').firstChild.data = noNotes ? 'Tap along' : 'Play'; $('tapBtn').hidden = noNotes || cur.id === 'demo'; $('more').hidden = cur.id === 'demo' || isBuilt(cur) && !(cur.map && cur.map.by === 'taps' && packFor(cur));
   $('nKind').textContent = noNotes ? (tk ? tk.taps.length + ' taps so far' : 'You make the levels') : madeBy(cur); $('taps').setAttribute('aria-pressed', set.tapOnly); const c = pal(cur), gl = $('glow').style; gl.setProperty('--g1', c[0]); gl.setProperty('--g2', c[1]); $('busy').style.setProperty('--g1', c[0]); $('busy').style.setProperty('--g2', c[1]);
-  $('diffs').innerHTML = Object.keys(DN).map(d => { const b = best(cur.id, d); return `<button role="radio" data-d="${d}" aria-checked="${d === set.diff}" style="--c:var(--${d})"><b>${DN[d]}</b><span class="stars">${starRow(b ? b.stars : 0)}</span></button>`; }).join('');
+  $('diffs').innerHTML = Object.keys(DN).map(d => { const b = best(cur.id, d); return `<button role="radio" data-d="${d}" aria-checked="${d === set.diff}" style="--c:var(--${d})"><b>${DN[d]}</b><span class="stars">${starRow(b ? b.stars : 0)}</span><em>${b ? pct(b.score) : '\u2013'}</em></button>`; }).join('');
   $('total').innerHTML = STAR(true); $('total').append(String(songs.reduce((n, s) => n + Object.keys(DN).reduce((m, d) => m + ((best(s.id, d) || {}).stars || 0), 0), 0)) + ' / ' + songs.filter(s => !bare(s)).length * 15); $('count').textContent = songs.length;
   for (const c of $('feed').children) { const b = c.querySelector('.badge'); b.textContent = DN[set.diff]; b.style.setProperty('--c', `var(--${set.diff})`); }
   const i = songs.indexOf(cur); $('prev').disabled = i <= 0; $('next').disabled = i >= songs.length - 1;
@@ -65,7 +67,7 @@ function library() {
   const q = $('search').value.trim().toLowerCase(), box = $('list'), st = s => Math.max(0, ...Object.keys(DN).map(d => (best(s.id, d) || {}).stars || 0)); box.textContent = ''; for (const b of $('sorts').children) { b.classList.toggle('on', b.dataset.v === sort); b.setAttribute('aria-pressed', b.dataset.v === sort); }
   const by = { recent: (a, b) => (b.added || 0) - (a.added || 0), title: (a, b) => a.title.localeCompare(b.title), artist: (a, b) => a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title), stars: (a, b) => st(b) - st(a) || a.title.localeCompare(b.title) }[sort];
   const hit = songs.filter(s => (s.title + ' ' + s.artist).toLowerCase().includes(q)).sort(by);
-  for (const s of hit) { const b = document.createElement('button'); b.className = 'track'; b.innerHTML = `<div class="art"></div><div><b></b><span></span></div><div class="pips">${Object.keys(DN).map(d => `<div style="--c:var(--${d})">${dots((best(s.id, d) || {}).stars || 0)}</div>`).join('')}</div>`;
+  for (const s of hit) { const b = document.createElement('button'); b.className = 'track'; b.innerHTML = `<div class="art"></div><div><b></b><span></span></div><div class="pips">${Object.keys(DN).map(d => `<div style="--c:var(--${d})">${dots((best(s.id, d) || {}).stars || 0)}<em>${best(s.id, d) ? pct(best(s.id, d).score) : ''}</em></div>`).join('')}</div>`;
     b.querySelector('b').textContent = s.title; b.querySelector('span').textContent = [s.artist !== 'Unknown artist' && s.artist, bare(s) ? 'No notes yet, tap along' : madeBy(s)].filter(Boolean).join(', ') || s.artist; paintArt(b.querySelector('.art'), s); b.onclick = () => home(s); box.append(b); }
   const p = document.createElement('p'); p.className = 'empty'; p.textContent = !hit.length ? `Nothing matches "${$('search').value.trim()}".` : songs.length <= 2 ? 'Tap Add songs and pick your MP3, M4A or WAV files. They stay on this phone.' : ''; if (p.textContent) box.append(p); if ($('library').hidden) show('library');
 }
@@ -107,7 +109,7 @@ async function addPack(f) {
   const n = new DataView(await f.slice(4, 8).arrayBuffer()).getUint32(0, true), list = JSON.parse(await f.slice(8, 8 + n).text()); let at = 8 + n, i = 0;
   for (const e of list) { busy('Loading your songs', `${++i} of ${list.length}: ${e.title}`, i / list.length); const was = songs.find(s => s.sha === e.sha); if (!e.size) { if (was && !isBuilt(was)) { was.hand = e.hand; if (!tapped(was)) was.map = null; await Store.save(plain(was)); } continue; } // new notes for a song that is already here
     const data = await f.slice(at, at + e.size).arrayBuffer(); at += e.size; if (data.byteLength !== e.size || (crypto.subtle && await sha(data) !== e.sha)) throw new Error('pack cut short');
-    const old = songs.find(s => s.sha === e.sha), { size, ...m } = e, s = { type: 'audio/mpeg', added: Date.now() - i, ...m, ...(old && !isBuilt(old) ? { id: old.id, added: old.added, map: tapped(old) ? old.map : undefined } : {}) }; await Store.save(s, data); songs = songs.filter(o => o !== old); songs.push(s); }
+    const old = songs.find(s => s.sha === e.sha) || ghosts.find(s => s.sha === e.sha), { size, ...m } = e, s = { type: 'audio/mpeg', added: Date.now() - i, ...m, ...(old && !isBuilt(old) ? { id: old.id, added: old.added, map: tapped(old) ? old.map : undefined } : {}) }; await Store.save(s, data); songs = songs.filter(o => o !== old); ghosts = ghosts.filter(o => o !== old); songs.push(s); }
   songs.sort(order); return list.length;
 }
 // Reads title, artist and cover from an MP3's ID3 tag.
@@ -121,7 +123,9 @@ function readTags(ab) {
   return o;
 }
 async function addFiles(files) {
-  let ok = 0, bad = [], first = null; const packs = []; for (const f of files) if (await f.slice(0, 4).text() === 'RTPK') packs.push(f); files = files.filter(f => !packs.includes(f));
+  let ok = 0, bad = [], first = null; const saved = []; for (const f of files) if (await f.slice(0, 4).text() === 'RTBK') saved.push(f); files = files.filter(f => !saved.includes(f));
+  for (const f of saved) try { const r = await Backup.restore(f), w = (n, t) => `${n} ${t}${n === 1 ? '' : 's'}`; toast(`Backup restored: ${w(r.scores, 'score')}, ${w(r.added, 'song')}.` + (r.waiting ? ` ${w(r.waiting, 'song')} will come back when you add ${r.waiting === 1 ? 'its MP3' : 'their MP3s'} or your songs file.` : '')); } catch (e) { console.error(e); bad.push(e && e.name === 'QuotaExceededError' ? 'This phone is out of space for that backup.' : 'That backup is incomplete or damaged. Nothing already on this phone was deleted.'); }
+  const packs = []; for (const f of files) if (await f.slice(0, 4).text() === 'RTPK') packs.push(f); files = files.filter(f => !packs.includes(f));
   for (const f of packs) try { const n = await addPack(f); toast(`${n} songs loaded or updated. You can delete the file from Files now.`); } catch (e) { console.error(e); bad.push(e && e.name === 'QuotaExceededError' ? 'This phone is out of space for songs.' : 'That songs file didn\u2019t load completely. Download it again and retry.'); }
   if (!files.length) { home(songs[0]); if (bad.length) toast(bad.join(' ')); return; }
   for (const [i, f] of files.entries()) {
@@ -130,9 +134,11 @@ async function addFiles(files) {
       busy(head, name, .03); const data = await f.arrayBuffer(); let tags = {}; try { tags = readTags(data); } catch (e) {}
       const m = name.replace(/^\d{1,2}[.\s-]+(?=\D)/, '').match(/^(.+?)\s+[-–]\s+(.+)$/), s = { id: 's' + Date.now() + i, title: tags.title || (m ? m[2] : name), artist: tags.artist || (m ? m[1] : 'Unknown artist'), art: tags.art, type: f.type, added: Date.now() + i, sha: await sha(data) };
       if (songs.some(o => o.sha && o.sha === s.sha)) { bad.push(`${s.title} is already in your songs.`); continue; }
+      const ghost = ghosts.find(o => o.sha && o.sha === s.sha); // a backup remembers this song
       let buf; try { buf = await decode(Sound.ctx, data.slice(0)); } catch (e) { bad.push(`${name} can't be read. It may be copy-protected or not an audio file.`); continue; }
       if (buf.duration < 15) { bad.push(`${name} is under 15 seconds.`); continue; }
       busy(head, s.title, .6); const pk = packFor(s); if (pk) { s.map = handMap(pk, buf); s.hook = pk.hook; if (!tags.title) { s.title = pk.title; s.artist = pk.artist; } } s.dur = buf.duration; s.peaks = peaksOf(buf);
+      if (ghost) { const { missing, ...g } = ghost; Object.assign(s, g); ghosts = ghosts.filter(o => o !== ghost); }
       await Store.save(s, data); songs.unshift(s); ok++; first = s;
     } catch (e) { console.error(e); bad.push(e && e.name === 'QuotaExceededError' ? 'This phone is out of space for songs. Remove one and try again.' : `${name} couldn't be added.`); }
   }
@@ -161,14 +167,14 @@ async function play() {
     await new Promise(go => Stage.open(go)); await Sound.wake(); $('ticks').hidden = !fingerTicks(); $('dArt').hidden = true; $('pause').hidden = false; $('back').hidden = true;
     Game.start({ buffer: buf, map: s.map, diff: set.diff, tapOnly: set.tapOnly, offset: set[set.out], speed: set.speed, buzz: set.vibe ? buzz : null,
       onHud: g => { $('score').textContent = g.total().toLocaleString(); const n = Stage.level(g.combo), L = Stage.LEVEL, a = L[n][0], z = n < 4 ? L[n + 1][0] : 0; if (n !== lv) { lv = n; $('mult').textContent = n + 1; $('disc').style.setProperty('--m', L[n][1]); $('disc').classList.toggle('hot', n > 2); } $('arc').style.strokeDashoffset = 100 - 100 * (z ? (g.combo - a) / (z - a) : 1); },
-      onTick: (p, t) => { const n = Game.marks.filter(m => t > m).length; if (n !== stageNo) { stageNo = n; $('stageNo').textContent = n ? `Stage ${n + 1}` : 'Intro'; } }, onPause: () => { $('paused').hidden = false; }, onEnd: r => finish(s, r) });
+      onTick: (p, t) => { const n = Game.marks.filter(m => t > m).length; if (n !== stageNo) { stageNo = n; $('stageNo').textContent = n ? `Stage ${n + 1}` : 'Intro'; } }, onPause: () => { $('toPrac').textContent = 'Practice this part'; $('paused').hidden = false; }, onEnd: r => finish(s, r) });
   } catch (e) { console.error(e); openSong(s); toast('That song couldn\u2019t be loaded. Remove it and add it again.'); }
 }
 function finish(s, r) {
   if (lock) { lock.release().catch(() => {}); lock = null; } const d = set.diff, old = best(s.id, d), top = !old || r.score > old.score;
   if (r.score && top) Store.set(`best.${s.id}.${d}`, { score: r.score, stars: r.stars, combo: r.combo });
   paintArt($('rArt'), s); $('rSong').textContent = s.title; $('rHead').textContent = `${DN[d]}${set.tapOnly ? ', taps only' : ''}${r.all ? '. Full combo!' : ''}`; $('rStars').innerHTML = starRow(r.stars); $('rScore').textContent = r.score.toLocaleString();
-  $('rBest').textContent = (old && top ? `New best, up ${(r.score - old.score).toLocaleString()}` : old ? `Best ${old.score.toLocaleString()}` : 'First run') + `. ${(r.score / 1000).toFixed(1)}% accuracy, longest combo ${r.combo}.`;
+  $('rBest').textContent = (old && top ? `New best, up ${(r.score - old.score).toLocaleString()}` : old ? `Best ${old.score.toLocaleString()}` : 'First run') + `. ${pct(r.score)} accuracy, longest combo ${r.combo}.`;
   $('rCounts').innerHTML = [['Perfect+', r.counts.pp], ['Perfect', r.counts.p], ['Great', r.counts.g], ['OK', r.counts.o], ['Miss', r.counts.miss]].map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('');
   const ms = Math.round(r.late * 1000), off = Math.abs(ms) >= 12; $('rTiming').textContent = off ? `You're usually ${Math.abs(ms)} ms ${ms > 0 ? 'late' : 'early'}. That can be the phone, not you.` : ''; $('rFix').hidden = !off; $('rFix').textContent = `Shift timing by ${Math.abs(ms)} ms`;
   $('rFix').onclick = () => { set[set.out] += r.late; keep(); $('rFix').hidden = true; $('rTiming').textContent = 'Timing shifted for your next run.'; };
@@ -176,7 +182,7 @@ function finish(s, r) {
 }
 function settings() {
   for (const b of $('output').children) b.classList.toggle('on', b.dataset.v === set.out); const ms = Math.round(set[set.out] * 1000);
-  $('offText').textContent = ms === 0 ? 'No shift' : `Notes arrive ${Math.abs(ms)} ms ${ms > 0 ? 'later' : 'earlier'}`; $('spdText').textContent = set.speed.toFixed(1) + '\u00d7'; $('vibe').checked = set.vibe;
+  $('offText').textContent = ms === 0 ? 'No shift' : `Notes arrive ${Math.abs(ms)} ms ${ms > 0 ? 'later' : 'earlier'}`; $('spdText').textContent = set.speed.toFixed(1) + '\u00d7'; $('vibe').checked = set.vibe; Backup.labels();
 }
 const Cal = {
   async start() { await Sound.wake(); this.on = true; this.taps = []; this.src = []; const c = Sound.ctx, t0 = c.currentTime + .8, B = .6; this.clicks = [];
@@ -195,13 +201,14 @@ function bind() {
   $('tabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; const t = b.dataset.tab; t === 'home' ? home() : t === 'library' ? library() : (settings(), show('settings')); };
   let raf = 0; $('feed').addEventListener('scroll', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(spot); }, { passive: true });
   $('search').oninput = library; $('search').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); }; $('sorts').onclick = e => { if (e.target.dataset.v) { sort = e.target.dataset.v; Store.set('sort', sort); library(); } };
-  $('menu').onclick = () => { settings(); show('settings'); }; $('songsBtn').onclick = library; $('play').onclick = () => bare(cur) ? TapUI.open(cur) : play(); $('useHand').onclick = async () => { cur.map = null; isBuilt(cur) ? await Store.remove(cur.id) : await Store.save(plain(cur)); home(cur); }; $('tapBtn').onclick = () => TapUI.open(cur); TapUI.bind(); $('prev').onclick = () => step(-1); $('next').onclick = () => step(1); $('more').onclick = () => openEdit(cur);
+  $('menu').onclick = () => { settings(); show('settings'); }; $('songsBtn').onclick = library; $('play').onclick = () => bare(cur) ? TapUI.open(cur) : play(); $('useHand').onclick = async () => { cur.map = null; isBuilt(cur) ? await Store.remove(cur.id) : await Store.save(plain(cur)); home(cur); }; $('tapBtn').onclick = () => TapUI.open(cur); TapUI.bind(); Practice.bind(); Backup.bind(); $('pracBtn').onclick = () => Practice.open(cur); $('prev').onclick = () => step(-1); $('next').onclick = () => step(1); $('more').onclick = () => openEdit(cur);
   $('taps').onclick = () => { set.tapOnly = !set.tapOnly; keep(); refresh(); toast(set.tapOnly ? 'Swipes are now taps.' : 'Swipes are back on.'); }; $('diffs').onclick = e => { const b = e.target.closest('button'); if (b) { set.diff = b.dataset.d; keep(); refresh(); } };
   Preview.icon(); $('sound').onclick = () => { Preview.on = !Preview.on; Store.set('previews', Preview.on); Preview.icon(); Preview.on ? Preview.play(cur) : Preview.stop(); }; for (const n of ['touchend', 'click']) document.addEventListener(n, () => Preview.unlock(), { once: true });
   $('add').onclick = () => { Sound.wake(); $('file').click(); }; $('file').onchange = async e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) { await Sound.wake(); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); addFiles(f); } };
   $('back').onclick = () => { Stage.cancel(); if (lock) { lock.release().catch(() => {}); lock = null; } home(cur); };
   $('again').onclick = play; $('done').onclick = () => home();
-  $('pause').onclick = () => Game.pause(); $('resume').onclick = async () => { await Sound.wake(); if (Sound.ctx.state !== 'running') return; $('paused').hidden = true; Game.resume(); }; $('restart').onclick = () => { Game.quit(); play(); }; $('quit').onclick = () => { Game.quit(); if (lock) { lock.release().catch(() => {}); lock = null; } openSong(cur); };
+  $('pause').onclick = () => Game.pause(); $('resume').onclick = async () => { await Sound.wake(); if (Sound.ctx.state !== 'running') return; $('paused').hidden = true; Game.resume(); }; $('restart').onclick = () => { if (Practice.on) { $('paused').hidden = true; return Practice.again(); } Game.quit(); play(); };
+  $('toPrac').onclick = () => { if (Practice.on) return Practice.stop(true); const t = Game.pos; Game.quit(); if (lock) { lock.release().catch(() => {}); lock = null; } Practice.open(cur, t); }; $('quit').onclick = () => { if (Practice.on) Practice.stop(); Game.quit(); if (lock) { lock.release().catch(() => {}); lock = null; } openSong(cur); };
   $('saveSong').onclick = async () => { cur.title = $('eTitle').value.trim() || cur.title; cur.artist = $('eArtist').value.trim() || cur.artist; await Store.save(plain(cur)); openSong(cur); };
   $('delSong').onclick = async () => { if ($('delSong').textContent === 'Remove song') { $('delSong').textContent = 'Tap again to remove it for good'; return; } await Store.remove(cur.id); songs = songs.filter(s => s !== cur); cur = null; home(); };
   $('output').onclick = e => { if (e.target.dataset.v) { set.out = e.target.dataset.v; keep(); settings(); } };
@@ -219,13 +226,16 @@ async function offlineState() {
     el.textContent = !ok ? '' : phone && !app ? 'Before adding songs: tap Share, then Add to Home Screen, and open Rhythm Tap from there.' : 'Saved on this device. Works in airplane mode.';
   } catch (e) { el.textContent = 'Not saved for offline yet. Reload on wifi.'; }
 }
-(async () => {
-  bind(); try { songs = (await Store.list()).sort(order); } catch (e) { console.error(e); }
+async function reload() {
+  songs = []; ghosts = []; try { const all = (await Store.list()).sort(order); songs = all.filter(s => !s.missing); ghosts = all.filter(s => s.missing); } catch (e) { console.error(e); }
   // Skip a built-in song if the same file was already added by hand, so its scores stay with it.
   // A built-in song is stored here only to remember levels made from taps; its audio still comes with the app.
   for (const s of songs) if (s.file) { const t = TRACKS.find(t => t.sha === s.sha), p = PACK.find(p => p.sha === s.sha); Object.assign(s, t ? { file: t.file, hits: t.hits } : p && BUILTIN[p.id] || {}); delete s.added; }
   for (const p of PACK) if (BUILTIN[p.id] && !songs.some(s => s.sha === p.sha)) songs.push({ id: 'pack-' + p.id, pid: p.id, title: p.title, artist: p.artist, sha: p.sha, dur: p.dur, hook: p.hook, ...BUILTIN[p.id] });
   for (const t of TRACKS) if (!songs.some(s => s.sha === t.sha)) songs.push({ ...t, id: 'pack-' + t.id, pid: t.id });
   songs.push({ id: 'demo', title: 'Final Approach', artist: 'Practice track', map: Store.get('demoMap2', null) });
+}
+(async () => {
+  bind(); await reload();
   document.fonts && document.fonts.load('800 20px Rubik'); document.fonts && document.fonts.load('20px "Lexend Exa"'); home(); offlineState();
 })();
